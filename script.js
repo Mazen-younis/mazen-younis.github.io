@@ -4,7 +4,7 @@
  *
  * IMPORTANT: Translations live in the corresponding HTML pages, not here.
  * Language-switch links must point to the matching page in the other language.
- * The optional data-preserve-hash attribute keeps the current section when
+ * The optional data-preserve-hash attribute keeps the visible section when
  * switching between the English and German homepages.
  */
 
@@ -88,37 +88,59 @@
   }
 
   // ------------------------------------------------------------
-  // 4. Language switching: preserve a homepage section if requested
+  // 4. Language switching: follow the visible homepage section
   // ------------------------------------------------------------
-  // Language switches are normal HTML links, so they work without JavaScript.
-  // Add both attributes only to homepage switch links:
-  //   data-language-switch data-preserve-hash
-  // Example: If the visitor is at #work, switching to German opens #work.
-  // Do not add data-preserve-hash to project pages unless their section IDs match.
+  // A URL hash can remain stale after manually scrolling elsewhere.
+  // Determine the section from its position relative to the sticky header.
+  // Project pages use direct translation links and are unaffected.
   const sectionLanguageLinks = document.querySelectorAll(
     'a[data-language-switch][data-preserve-hash]'
   );
+  const homeSections = [...document.querySelectorAll('main > section[id]')];
+  const siteHeader = document.getElementById('site-header');
 
-  sectionLanguageLinks.forEach(link => {
-    // Save the original URL so switching between sections never accumulates hashes.
-    link.dataset.languageBaseHref = link.getAttribute('href').split('#')[0];
-  });
+  function currentSectionHash() {
+    // Explicitly target the hero to avoid restoring an old scroll position.
+    if (window.scrollY <= 32) return '#home';
+
+    // The contact section may be too short to reach the reading line.
+    const contact = document.getElementById('contact');
+    if (contact && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4
+        && contact.getBoundingClientRect().top < window.innerHeight) return '#contact';
+
+    const readingLine = (siteHeader ? siteHeader.getBoundingClientRect().bottom : 0) + 32;
+    let sectionId = 'home';
+    for (const section of homeSections) {
+      if (section.getBoundingClientRect().top <= readingLine) {
+        sectionId = section.id;
+      }
+    }
+    return `#${sectionId}`;
+  }
 
   function updateLanguageLinks() {
+    const hash = currentSectionHash();
     sectionLanguageLinks.forEach(link => {
-      const baseHref = link.dataset.languageBaseHref;
-      link.setAttribute('href', baseHref + window.location.hash);
+      link.setAttribute('href', link.dataset.languageBaseHref + hash);
     });
   }
 
-  window.addEventListener('hashchange', updateLanguageLinks);
-  updateLanguageLinks();
+  if (sectionLanguageLinks.length) {
+    sectionLanguageLinks.forEach(link => {
+      link.dataset.languageBaseHref = link.getAttribute('href').split('#')[0];
+      link.addEventListener('click', updateLanguageLinks);
+    });
+    window.addEventListener('scroll', updateLanguageLinks, { passive: true });
+    window.addEventListener('resize', updateLanguageLinks, { passive: true });
+    window.addEventListener('pageshow', updateLanguageLinks);
+    updateLanguageLinks();
+  }
 
   // ------------------------------------------------------------
   // 5. Project filters (same stable categories in both languages)
   // ------------------------------------------------------------
   // Translate the visible button labels in German HTML, but keep:
-  // data-filter="All", "Industrial", "Embedded", and "AI" unchanged.
+  // data-filter="All", "Industrial", "Embedded", "AI", and "Mobile" unchanged.
   // Project data-category values must also remain unchanged.
   const filterButtons = document.querySelectorAll('.filter-btn');
   const projectCards = document.querySelectorAll('.project-card');
@@ -137,40 +159,12 @@
         card.hidden = selectedCategory !== 'All' &&
           card.dataset.category !== selectedCategory;
       });
+      const status = document.getElementById("filter-status");
+      if (status) {
+        const count = [...projectCards].filter(card => !card.hidden).length;
+        status.textContent = isGerman ? `${count} Projekte angezeigt` : `${count} projects shown`;
+      }
     });
   });
 
-  // ------------------------------------------------------------
-  // 6. Subtle scroll-reveal animations
-  // ------------------------------------------------------------
-  // If reduced motion is preferred (or IntersectionObserver is unsupported),
-  // content stays visible without any animation.
-  const prefersReducedMotion = window.matchMedia(
-    '(prefers-reduced-motion: reduce)'
-  ).matches;
-
-  if ('IntersectionObserver' in window && !prefersReducedMotion) {
-    const animatedElements = document.querySelectorAll(
-      '.section-heading-row, .project-card, .about-copy, ' +
-      '.about-photo-wrap, .timeline-entry, .skill-group, ' +
-      '.manifesto-inner > p, .contact-main'
-    );
-
-    const observer = new IntersectionObserver(entries => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('visible');
-          observer.unobserve(entry.target);
-        }
-      });
-    }, {
-      threshold: 0.08,
-      rootMargin: '0px 0px -30px 0px'
-    });
-
-    animatedElements.forEach(element => {
-      element.classList.add('reveal');
-      observer.observe(element);
-    });
-  }
 })();
